@@ -3,59 +3,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import uvicorn
-import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import firestore
 import os
-import json
 import urllib.parse
 from dotenv import load_dotenv
-from agent import generate_personalized_resources
+from firebase_admin_init import initialize_firebase_admin
+from agent import generate_personalized_resources, GeminiWebAgent
 
 # Load environment variables from .env file
 load_dotenv()
 
-# Initialize Firebase
-def initialize_firebase():
-    if not firebase_admin._apps:
-        # For development, you can use the service account key file
-        # In production, use environment variables or other secure methods
-        cred_path = "firebase-credentials.json"
-        
-        # Check if we have valid credentials
-        if os.path.exists(cred_path):
-            try:
-                # Read and validate the credentials file
-                with open(cred_path, 'r') as f:
-                    import json
-                    cred_data = json.load(f)
-                    
-                # Check if it's a placeholder file
-                if ("YOUR_PRIVATE_KEY_HERE" in str(cred_data.get('private_key', '')) or 
-                    "YOUR_PRIVATE_KEY_ID_HERE" in str(cred_data.get('private_key_id', ''))):
-                    print("Warning: firebase-credentials.json contains placeholder values.")
-                    print("Using Firebase emulator mode for development.")
-                    # Use emulator or mock mode
-                    os.environ['FIRESTORE_EMULATOR_HOST'] = 'localhost:8080'
-                    firebase_admin.initialize_app()
-                else:
-                    # Valid credentials file
-                    cred = credentials.Certificate(cred_path)
-                    firebase_admin.initialize_app(cred)
-            except Exception as e:
-                print(f"Error reading credentials file: {e}")
-                print("Using Firebase emulator mode for development.")
-                os.environ['FIRESTORE_EMULATOR_HOST'] = 'localhost:8080'
-                firebase_admin.initialize_app()
-        else:
-            # No credentials file found
-            print("No firebase-credentials.json found. Using Firebase emulator mode.")
-            os.environ['FIRESTORE_EMULATOR_HOST'] = 'localhost:8080'
-            firebase_admin.initialize_app()
-    
-    return firestore.client()
-
-# Initialize Firestore
-db = initialize_firebase()
+# Initialize Firebase Admin SDK
+db = initialize_firebase_admin()
 
 # Create FastAPI instance
 app = FastAPI(
@@ -107,6 +66,19 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "version": "1.0.0", "database": "Firebase Firestore"}
+
+# Gemini API test endpoint
+@app.get("/test-gemini")
+async def test_gemini():
+    try:
+        agent = GeminiWebAgent()
+        prompt = "Say hello from Gemini!"
+        response = agent.model.generate_content(prompt)
+        # If response is a GenerativeModelResponse, get text
+        text = getattr(response, 'text', str(response))
+        return {"success": True, "gemini_response": text}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 # User endpoints
 @app.get("/users", response_model=List[User])
